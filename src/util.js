@@ -41,6 +41,27 @@ export function imageUrl(v, max = 500) {
   return /^(\/(?!\/)|https?:\/\/)/i.test(url) ? url : ''
 }
 
+// The search-engine fields of a page, project or service (Admin > … > SEO). All optional: empty ones fall back
+// to the content itself (see seo.js).
+export const ROBOTS_CHOICES = ['', 'noindex', 'nofollow', 'noindex, nofollow']
+
+export function cleanSeoFields(value) {
+  const v = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  const canonical = str(v.canonical, 500)
+  return {
+    focusKeyword: str(v.focusKeyword, 120),
+    title: str(v.title, 160),
+    description: str(v.description, 400),
+    keywords: str(v.keywords, 600),
+    // A full web address, or a path on this site.
+    canonical: /^(https?:\/\/[^\s]+|\/(?!\/)[^\s]*)$/i.test(canonical) ? canonical : '',
+    robots: ROBOTS_CHOICES.includes(v.robots) ? v.robots : '',
+    ogTitle: str(v.ogTitle, 160),
+    ogDescription: str(v.ogDescription, 400),
+    ogImage: imageUrl(v.ogImage),
+  }
+}
+
 export class HttpError extends Error {
   constructor(status, message) {
     super(message)

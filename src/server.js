@@ -4,7 +4,10 @@ import express from 'express'
 import cors from 'cors'
 import { config } from './config.js'
 import { pool } from './db.js'
-import publicRoutes from './routes/public.js'
+import { ensureSchema } from './schema.js'
+import { buildRobots, buildSitemap, injectHead, loadSeoData, resolveSeo } from './seo.js'
+import { withFallback } from './fallback.js'
+import publicRoutes, { seoOptions } from './routes/public.js'
 import authRoutes from './routes/auth.js'
 import adminRoutes from './routes/admin.js'
 import { keepAliveStatus, startKeepAlive } from './keep-alive.js'
@@ -43,12 +46,42 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }))
 
 app.use('/uploads', express.static(config.uploadsDir, { maxAge: '30d', fallthrough: false }))
 
+// robots.txt and sitemap.xml are made from the admin panel's SEO settings and the published pages (seo.js).
+const siteOrigin = (req) => `${req.protocol}://${req.get('host')}`
+app.get('/robots.txt', async (req, res) => {
+  const data = await withFallback('seo-data', res, loadSeoData)
+  res.type('text/plain').set('Cache-Control', 'public, max-age=600').send(buildRobots(data, seoOptions(req, siteOrigin(req))))
+})
+app.get('/sitemap.xml', async (req, res) => {
+  const data = await withFallback('seo-data', res, loadSeoData)
+  res.type('application/xml').set('Cache-Control', 'public, max-age=600').send(buildSitemap(data, seoOptions(req, siteOrigin(req))))
+})
+
 // Serve the built React app (frontend/dist) if it exists, so one Node app runs the whole site.
-if (fs.existsSync(path.join(config.frontendDist, 'index.html'))) {
+// Each page's HTML gets its own title, description, canonical link, Open Graph and schema.org tags,
+// so search engines and link previews see them without running JavaScript.
+const indexFile = path.join(config.frontendDist, 'index.html')
+if (fs.existsSync(indexFile)) {
+  app.get('/index.html', (req, res) => res.redirect(301, '/'))
   app.use(express.static(config.frontendDist, { index: false, maxAge: '1h' }))
-  app.use((req, res, next) => {
+  app.use(async (req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next()
-    res.sendFile(path.join(config.frontendDist, 'index.html'))
+    let html
+    try {
+      html = await fs.promises.readFile(indexFile, 'utf8')
+    } catch (err) {
+      return next(err)
+    }
+    try {
+      const data = await withFallback('seo-data', res, loadSeoData)
+      const info = resolveSeo(data, req.path, seoOptions(req, siteOrigin(req)))
+      if (info.redirect) return res.redirect(301, info.redirect + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''))
+      res.status(info.status || 200)
+      html = injectHead(html, info)
+    } catch (err) {
+      console.error('SEO tags left out:', err.code || err.message) // the page still works with the default tags
+    }
+    res.set('Cache-Control', 'no-cache').type('html').send(html)
   })
 }
 
@@ -71,4 +104,6 @@ app.use((err, req, res, next) => {
 app.listen(config.port, () => {
   console.log(`Backend running on http://localhost:${config.port} (tables "${config.tablePrefix}*")`)
   startKeepAlive()
+  // Adds tables and columns that newer versions need (e.g. services, SEO fields). Never changes content.
+  ensureSchema().catch((err) => console.error('Could not check the database tables:', err.code || err.message))
 })

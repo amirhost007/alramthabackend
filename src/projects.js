@@ -1,5 +1,5 @@
 import { parseJson, query, tbl } from './db.js'
-import { bool, int, slugify, str, strList, HttpError } from './util.js'
+import { bool, cleanSeoFields, int, slugify, str, strList, HttpError } from './util.js'
 
 const toProject = (r) => ({
   id: r.id,
@@ -14,6 +14,7 @@ const toProject = (r) => ({
   scope: parseJson(r.scope, []),
   coverImage: r.cover_image,
   gallery: parseJson(r.gallery, []),
+  seo: cleanSeoFields(parseJson(r.seo, {})),
   featured: !!r.is_featured,
   published: !!r.is_published,
   position: r.position,
@@ -38,17 +39,18 @@ export async function getProject(id) {
   return row ? toProject(row) : null
 }
 
-async function uniqueSlug(wanted, excludeId = 0) {
+// A web address (slug) not used by another row of `table` yet.
+export async function uniqueSlug(wanted, excludeId = 0, table = tbl.projects) {
   const base = slugify(wanted)
   for (let n = 1; n < 500; n++) {
     const slug = n === 1 ? base : `${base}-${n}`
-    const [hit] = await query(`SELECT id FROM ${tbl.projects} WHERE slug = ? AND id <> ?`, [slug, excludeId])
+    const [hit] = await query(`SELECT id FROM ${table} WHERE slug = ? AND id <> ?`, [slug, excludeId])
     if (!hit) return slug
   }
-  throw new HttpError(409, 'Could not create a unique web address for this project.')
+  throw new HttpError(409, 'Could not create a unique web address for this page.')
 }
 
-const imagePath = (v) => {
+export const imagePath = (v) => {
   const s = str(v, 255)
   return /^(\/|https?:\/\/)/i.test(s) ? s : ''
 }
@@ -67,6 +69,7 @@ function clean(data) {
     scope: JSON.stringify(strList(data.scope, 300).slice(0, 30)),
     cover_image: imagePath(data.coverImage),
     gallery: JSON.stringify(strList(data.gallery, 255).map(imagePath).filter(Boolean).slice(0, 30)),
+    seo: JSON.stringify(cleanSeoFields(data.seo)),
     is_featured: bool(data.featured) ? 1 : 0,
     is_published: bool(data.published) ? 1 : 0,
     position: int(data.position, 0),

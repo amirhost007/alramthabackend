@@ -3,7 +3,7 @@ import { config } from './config.js'
 
 // Full table names, e.g. tbl.projects -> "ramtha_projects" (see DB_TABLE_PREFIX in .env).
 export const tbl = Object.fromEntries(
-  ['users', 'settings', 'menu_items', 'social_links', 'pages', 'projects', 'enquiries'].map((name) => [
+  ['users', 'settings', 'menu_items', 'social_links', 'pages', 'projects', 'services', 'enquiries'].map((name) => [
     name,
     config.tablePrefix + name,
   ]),

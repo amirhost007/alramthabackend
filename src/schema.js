@@ -1,4 +1,4 @@
-import { tbl } from './db.js'
+import { query, tbl } from './db.js'
 
 // Tables are prefixed (DB_TABLE_PREFIX) so they never clash with anything else in the same database.
 // JSON is stored in LONGTEXT columns, which works on every MySQL and MariaDB version.
@@ -57,7 +57,25 @@ export const tables = [
     scope LONGTEXT NULL,
     cover_image VARCHAR(255) NOT NULL DEFAULT '',
     gallery LONGTEXT NULL,
+    seo LONGTEXT NULL,
     is_featured TINYINT(1) NOT NULL DEFAULT 0,
+    is_published TINYINT(1) NOT NULL DEFAULT 0,
+    position INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS ${tbl.services} (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    slug VARCHAR(160) NOT NULL UNIQUE,
+    title VARCHAR(200) NOT NULL,
+    heading VARCHAR(200) NOT NULL DEFAULT '',
+    summary VARCHAR(500) NOT NULL DEFAULT '',
+    body LONGTEXT NULL,
+    features LONGTEXT NULL,
+    icon VARCHAR(40) NOT NULL DEFAULT '',
+    cover_image VARCHAR(255) NOT NULL DEFAULT '',
+    seo LONGTEXT NULL,
     is_published TINYINT(1) NOT NULL DEFAULT 0,
     position INT NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -76,3 +94,26 @@ export const tables = [
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ]
+
+// Columns added after the first release. Databases set up earlier get them from ensureSchema().
+const addedColumns = [{ table: tbl.projects, name: 'seo', definition: 'LONGTEXT NULL' }]
+
+let ready = null
+
+// Creates missing tables and columns. Safe to run every time the backend starts: it never changes data.
+export function ensureSchema() {
+  ready ??= (async () => {
+    for (const sql of tables) await query(sql)
+    for (const { table, name, definition } of addedColumns) {
+      const [hit] = await query(
+        'SELECT 1 AS found FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+        [table, name],
+      )
+      if (!hit) await query(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`)
+    }
+  })().catch((err) => {
+    ready = null // try again next time
+    throw err
+  })
+  return ready
+}

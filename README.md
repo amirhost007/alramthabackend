@@ -43,11 +43,25 @@ own computer and `10` on the hosting (`DB_HOST=localhost`).
 | ------------------------------ | ------------------------------------------------------------ |
 | `GET /api/site`                | Settings, menu, social links and page content in one request |
 | `GET /api/projects`, `/api/projects/:slug` | Published projects                               |
+| `GET /api/services`, `/api/services/:slug` | Published services                               |
+| `GET /api/seo?path=/about`     | A page's SEO tags (title, description, canonical, Open Graph, schema.org); `&html=1` adds them as HTML |
+| `GET /sitemap.xml`, `/robots.txt` (also `/api/seo/sitemap.xml`, `/api/seo/robots.txt`) | Made from the published pages, services and projects |
 | `POST /api/enquiries`          | Contact form                                                 |
 | `POST /api/auth/login`         | Admin login (returns a token)                                |
-| `/api/admin/*`                 | Admin panel: pages, projects, settings, menu, social, uploads, enquiries |
+| `/api/admin/*`                 | Admin panel: pages, services, projects, settings (incl. SEO), menu, social, uploads, enquiries; `GET /api/admin/seo/overview` |
 
 If the database stops answering, the public routes serve the last good copy saved in `cache/`.
+
+## SEO
+
+`src/seo.js` makes every page's search-engine tags from the admin panel (Admin > SEO, and the SEO tab of each
+page, service and project): title (with the title template), description, keywords, canonical link, robots,
+Open Graph / Twitter cards, Google / Bing verification tags and schema.org data (business, website, breadcrumbs,
+services, projects). It also makes `sitemap.xml` and `robots.txt`, sends old addresses (`/about.html`, `/about/`,
+www / non-www) to the right one with a 301, and answers unknown addresses with 404 + `noindex`.
+When the backend serves `../fronted/dist`, it puts the tags into the HTML of each page itself; on Hostinger,
+`fronted/public/index.php` does the same. After updating the backend, run `npm run setup` once: it adds the
+services table, the projects' `seo` column, the SEO settings and the SEO texts of the pages (edited texts are kept).
 
 ## Keep-alive (Render)
 

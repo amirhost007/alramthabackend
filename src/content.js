@@ -3,7 +3,63 @@ import { parseJson, query, transaction, tbl } from './db.js'
 import { bool, imageUrl, int, safeUrl, str } from './util.js'
 
 export const SOCIAL_PLATFORMS = ['linkedin', 'facebook', 'instagram', 'x', 'youtube', 'tiktok', 'whatsapp', 'snapchat', 'threads']
-export const SETTING_KEYS = ['company', 'headerCta', 'offices', 'stats']
+export const SETTING_KEYS = ['company', 'headerCta', 'offices', 'stats', 'seo']
+
+// schema.org types for the business (Admin > SEO > Business details).
+export const BUSINESS_TYPES = ['ProfessionalService', 'LocalBusiness', 'HomeAndConstructionBusiness', 'GeneralContractor', 'Organization']
+
+// "https://www.example.com/" -> "https://www.example.com" (no path, no trailing slash).
+function siteAddress(v) {
+  const url = str(v, 200).replace(/\/+$/, '')
+  return /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(url) ? url.toLowerCase() : ''
+}
+
+// Verification codes may be pasted as the whole tag: <meta name="google-site-verification" content="abc" />
+function verificationCode(v) {
+  const text = str(v, 400)
+  const code = /content\s*=\s*["']([^"']+)["']/i.exec(text)?.[1] ?? text
+  return /^[\w.+/=-]{1,200}$/.test(code) ? code : ''
+}
+
+const coordinate = (v) => {
+  const s = str(v, 20)
+  return /^-?\d{1,3}(\.\d+)?$/.test(s) ? s : ''
+}
+
+function cleanSeoSettings(value) {
+  const v = value || {}
+  const template = str(v.titleTemplate, 120)
+  const gaId = str(v.gaId, 30).toUpperCase()
+  const gtmId = str(v.gtmId, 30).toUpperCase()
+  const twitter = str(v.twitterSite, 40).replace(/^https?:\/\/(www\.)?(twitter|x)\.com\//i, '').replace(/^@?/, '@')
+  return {
+    siteUrl: siteAddress(v.siteUrl),
+    siteName: str(v.siteName, 120),
+    titleTemplate: template.includes('%s') ? template : '',
+    homeTitle: str(v.homeTitle, 160),
+    defaultDescription: str(v.defaultDescription, 400),
+    defaultKeywords: str(v.defaultKeywords, 600),
+    defaultImage: imageUrl(v.defaultImage),
+    twitterSite: /^@\w{1,30}$/.test(twitter) ? twitter : '',
+    indexing: v.indexing === undefined ? true : bool(v.indexing),
+    googleVerification: verificationCode(v.googleVerification),
+    bingVerification: verificationCode(v.bingVerification),
+    gaId: /^G-[A-Z0-9]{4,20}$/.test(gaId) ? gaId : '',
+    gtmId: /^GTM-[A-Z0-9]{4,12}$/.test(gtmId) ? gtmId : '',
+    businessType: BUSINESS_TYPES.includes(v.businessType) ? v.businessType : 'ProfessionalService',
+    areaServed: str(v.areaServed, 400),
+    openingHours: str(v.openingHours, 300),
+    priceRange: str(v.priceRange, 20),
+    latitude: coordinate(v.latitude),
+    longitude: coordinate(v.longitude),
+    country: /^[a-z]{2}$/i.test(str(v.country, 2)) ? str(v.country, 2).toUpperCase() : 'AE',
+    robotsExtra: str(v.robotsExtra, 2000)
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => /^(user-agent|allow|disallow|crawl-delay|sitemap|#)/i.test(line))
+      .join('\n'),
+  }
+}
 
 /* ---------- settings ---------- */
 
@@ -48,6 +104,8 @@ function cleanSetting(name, value) {
         .slice(0, 8)
         .map((s) => ({ value: str(s.value, 20), label: str(s.label, 80) }))
         .filter((s) => s.value || s.label)
+    case 'seo':
+      return cleanSeoSettings(value)
     default:
       return undefined
   }

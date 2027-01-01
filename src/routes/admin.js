@@ -17,22 +17,33 @@ import {
   saveSocial,
 } from '../content.js'
 import { createProject, deleteProject, getProject, listProjects, updateProject } from '../projects.js'
+import { createService, deleteService, getService, listServices, updateService } from '../services.js'
+import { clearSeoCache, loadSeoData, seoOverview } from '../seo.js'
 import { saveImages } from '../storage.js'
 import { bool, int, str } from '../util.js'
+import { seoOptions } from './public.js'
 
 const router = Router()
 router.use(requireAuth)
 
+// Any change made in the admin panel shows in the search-engine tags straight away.
+router.use((req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', clearSeoCache)
+  next()
+})
+
 router.get('/overview', async (req, res) => {
-  const [[p], [e], [m], pages] = await Promise.all([
+  const [[p], [e], [m], pages, [s]] = await Promise.all([
     query(`SELECT COUNT(*) total, SUM(is_published) published, SUM(is_featured) featured FROM ${tbl.projects}`),
     query(`SELECT COUNT(*) total, SUM(is_read = 0) unread FROM ${tbl.enquiries}`),
     query(`SELECT COUNT(*) total FROM ${tbl.menu_items}`),
     query(`SELECT slug, title, updated_at FROM ${tbl.pages} ORDER BY updated_at DESC LIMIT 5`),
+    query(`SELECT COUNT(*) total, SUM(is_published) published FROM ${tbl.services}`).catch(() => [{ total: 0, published: 0 }]),
   ])
   const latest = await query(`SELECT id, name, company, service, created_at, is_read FROM ${tbl.enquiries} ORDER BY id DESC LIMIT 5`)
   res.json({
     projects: { total: Number(p.total), published: Number(p.published || 0), featured: Number(p.featured || 0) },
+    services: { total: Number(s.total), published: Number(s.published || 0) },
     enquiries: { total: Number(e.total), unread: Number(e.unread || 0), latest },
     menuItems: Number(m.total),
     recentPages: pages,
@@ -97,6 +108,32 @@ router.put('/projects/:id', async (req, res) => res.json(await updateProject(req
 router.delete('/projects/:id', async (req, res) => {
   await deleteProject(req.params.id)
   res.status(204).end()
+})
+
+/* ---------- services ---------- */
+
+router.get('/services', async (req, res) => res.json(await listServices({ publishedOnly: false })))
+
+router.get('/services/:id', async (req, res) => {
+  const service = await getService(req.params.id)
+  if (!service) return res.status(404).json({ error: 'Service not found.' })
+  res.json(service)
+})
+
+router.post('/services', async (req, res) => res.status(201).json(await createService(req.body || {})))
+
+router.put('/services/:id', async (req, res) => res.json(await updateService(req.params.id, req.body || {})))
+
+router.delete('/services/:id', async (req, res) => {
+  await deleteService(req.params.id)
+  res.status(204).end()
+})
+
+/* ---------- SEO overview: every page's tags, for the checks in Admin > SEO ---------- */
+
+router.get('/seo/overview', async (req, res) => {
+  clearSeoCache()
+  res.json(seoOverview(await loadSeoData(), seoOptions(req)))
 })
 
 /* ---------- image uploads (to the FTP media folder, see storage.js) ---------- */

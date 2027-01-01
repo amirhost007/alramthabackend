@@ -97,6 +97,10 @@ async function pointContentAtMedia() {
       changed += (await query(`UPDATE ${tbl.projects} SET cover_image = ?, gallery = ? WHERE id = ?`, [cover, gallery, row.id])).affectedRows
     }
   }
+  for (const row of await query(`SELECT id, cover_image FROM ${tbl.services}`)) {
+    if (!row.cover_image?.startsWith('/img/')) continue
+    changed += (await query(`UPDATE ${tbl.services} SET cover_image = ? WHERE id = ?`, [publicUrl + row.cover_image, row.id])).affectedRows
+  }
   return changed
 }
 
